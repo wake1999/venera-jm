@@ -4,9 +4,9 @@
 class JmFree extends ComicSource {
     name = "禁漫天堂·免登录"
     key = "jm_free"
-    version = "1.0.0"
+    version = "1.0.1"
     minAppVersion = "1.5.0"
-    url = "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-free.js"
+    url = ""
 
     // ==== 常量 ====
     static appVersion = "2.0.16"                    // tokenparam 里的客户端版本号
@@ -195,6 +195,13 @@ class JmFree extends ComicSource {
     }
 
     // ==== 数据映射 ====
+    // JM 接口把 likes / comment_total / total_views 都当字符串返回（"531"），
+    // 直接塞进 Dart 的 int? 字段会抛 type 'String' is not a subtype of type 'int?'
+    intOrZero(value) {
+        const n = Number(value)
+        return Number.isFinite(n) ? Math.floor(n) : 0
+    }
+
     // author / name 可能是字符串也可能是数组，统一转成文本
     text(value) {
         if (value === null || value === undefined) return ""
@@ -391,8 +398,8 @@ class JmFree extends ComicSource {
                 chapters: chapters,
                 isFavorite: false,
                 recommend: recommend,
-                likesCount: data.likes,
-                commentCount: data.comment_total,
+                likesCount: this.intOrZero(data.likes),
+                commentCount: this.intOrZero(data.comment_total),
                 uploadTime: data.addtime ? `${data.addtime}` : null,
                 url: `https://18comic.vip/album/${data.id}/`,
             })
