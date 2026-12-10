@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.5.3"
+    version = "1.5.6"
 
     minAppVersion = "1.5.0"
 
@@ -405,91 +405,77 @@ class JM extends ComicSource {
         registerWebsite: null
     }
 
-    // 推荐类栏目：先试 /promote?id=<id> 的分页接口，不可用就退回首页快照（每组 30 条）
-    // keyword 用于 id 变化时按标题兜底匹配
+    // 推荐类栏目（策划组，如 推薦本本 / 去碼&全彩化）：
+    // 先按已知候选接口逐个试（谁返回条目就记住谁），都不行再退回首页快照（每组 30 条）。
+    extractList(data) {
+        if (!data) return []
+        if (Array.isArray(data)) return data
+        if (Array.isArray(data.content)) return data.content
+        if (Array.isArray(data.list)) return data.list
+        if (Array.isArray(data.data)) return data.data
+        return []
+    }
+
+    promotePathCandidates(id) {
+        return [
+            `/categories/filter?o=mr&c=${id}`,
+            `/promote?id=${id}`,
+            `/promote/list?id=${id}`,
+            `/promote/detail?id=${id}`,
+        ]
+    }
+
     async loadPromoteGroup(id, page, keyword) {
-        let cacheKey = 'promotePaged:' + id
-        if (this.loadData(cacheKey) !== false) {
-            try {
-                let res = await this.get(`${this.baseUrl}/promote?id=${id}&page=${page}`)
-                let data = JSON.parse(res)
-                let list = []
-                if (Array.isArray(data)) {
-                    list = data
-                } else {
-                    list = data.content ?? data.list ?? []
-                }
-                if (list.length > 0 && list[0] && list[0].name) {
-                    this.saveData(cacheKey, true)
-                    return {
-                        comics: list.map((e) => this.parseComic(e)),
-                        maxPage: list.length >= 30 ? page + 1 : page
-                    }
-                }
-                this.saveData(cacheKey, false)
-            } catch (e) {
-                this.saveData(cacheKey, false)
-            }
+        let saved = this.loadData('promoteApi:' + id)
+        let paths = []
+        if (saved) paths.push(saved)
+        for (let p of this.promotePathCandidates(id)) {
+            if (paths.indexOf(p) < 0) paths.push(p)
         }
+        for (let path of paths) {
+            try {
+                let res = await this.get(`${this.baseUrl}${path}&page=${page}`)
+                let data = JSON.parse(res)
+                let list = this.extractList(data).filter((e) => e && e.name !== undefined)
+                if (list.length > 0) {
+                    this.saveData('promoteApi:' + id, path)
+                    let perPage = path.indexOf('/categories/filter') >= 0 ? 80 : 30
+                    let total = Number(data.total ?? 0)
+                    let maxPage = total > 0
+                        ? Math.max(1, Math.ceil(total / perPage))
+                        : (list.length >= perPage ? page + 1 : page)
+                    return { comics: list.map((e) => this.parseComic(e)), maxPage: maxPage }
+                }
+            } catch (e) { }
+        }
+        // 兜底：首页快照（同一组 30 条，只有第 1 页）
+        if (page > 1) return { comics: [], maxPage: 1 }
         let res2 = await this.get(`${this.baseUrl}/promote?page=0`)
         let groups = JSON.parse(res2)
         let group = null
         for (let g of groups) {
-            if (`${g.id}` === `${id}`) {
-                group = g
-                break
-            }
-            if (!group && keyword && typeof g.title === 'string' && g.title.indexOf(keyword) >= 0) {
-                group = g
-            }
+            if (`${g.id}` === `${id}`) { group = g; break }
+            if (!group && keyword && typeof g.title === 'string' && g.title.indexOf(keyword) >= 0) group = g
         }
-        return {
-            comics: ((group && group.content) ?? []).map((e) => this.parseComic(e)),
-            maxPage: 1
-        }
+        let items = (group && group.content) ? group.content : []
+        return { comics: items.map((e) => this.parseComic(e)), maxPage: 1 }
     }
 
     // explore page list
     explore = [
         {
-            // title of the page.
-            // title is used to identify the page, it should be unique
-            title: "禁漫天堂",
-
-            /// multiPartPage or multiPageComicList or mixed
-            type: "multiPartPage",
-
-            /**
-             * load function
-             * @param page {number | null} - page number, null for `singlePageWithMultiPart` type
-             * @returns {{}}
-             * - for `multiPartPage` type, return [{title: string, comics: Comic[], viewMore: string?}]
-             * - for `multiPageComicList` type, for each page(1-based), return {comics: Comic[], maxPage: number}
-             * - for `mixed` type, use param `page` as index. for each index(0-based), return {data: [], maxPage: number?}, data is an array contains Comic[] or {title: string, comics: Comic[], viewMore: string?}
-             */
+            // 連續更新：等同站內首頁最上方的「連載更新」，按最新排序、可一直翻頁
+            title: "連續更新",
+            type: "multiPageComicList",
             load: async (page) => {
-                let res = await this.get(`${this.baseUrl}/promote?page=0`)
-                let result = []
-
-                for(let e of JSON.parse(res)) {
-                    let title = e["title"]
-                    let type = e.type
-                    let id = e.id.toString()
-                    if (type === 'category_id') {
-                        id = e.slug
-                    }
-                    if (['library', 'novels'].includes(type)) {
-                        continue
-                    }
-                    let comics = e.content.map((e) => this.parseComic(e))
-                    result.push({
-                        title: e.title,
-                        comics: comics,
-                        viewMore: `category:${title}@${id}`
-                    })
+                let res = await this.get(`${this.baseUrl}/categories/filter?o=mr&c=0&page=${page}`)
+                let data = JSON.parse(res)
+                let total = data.total ?? 0
+                let comics = (data.content ?? []).map((e) => this.parseComic(e))
+                return {
+                    comics: comics,
+                    maxPage: Math.max(1, Math.ceil(total / 80))
                 }
-
-                return result
             },
         },
         {
@@ -1203,6 +1189,35 @@ class JM extends ComicSource {
             type: "callback",
             buttonText: "Check-In",
             callback: () => this.dailyCheckIn()
+        },
+        probePromote: {
+            title: "Probe Promote API",
+            type: "callback",
+            buttonText: "Probe",
+            callback: async () => {
+                let lines = []
+                let paths = [
+                    `/categories/filter?o=mr&c=29&page=1`,
+                    `/categories/filter?o=mr&c=29&page=2`,
+                    `/categories/filter?o=mr&c=30&page=1`,
+                    `/promote?id=29&page=1`,
+                    `/promote?id=29&page=2`,
+                    `/promote?page=0`,
+                ]
+                for (let p of paths) {
+                    try {
+                        let res = await this.get(`${this.baseUrl}${p}`)
+                        let data = JSON.parse(res)
+                        let list = this.extractList(data).filter((e) => e && e.name !== undefined)
+                        let total = (data && data.total !== undefined) ? data.total : '-'
+                        let head = list.length > 0 ? list[0].id : '-'
+                        lines.push(`${p}\n  -> ${list.length} 条 total=${total} head=${head}`)
+                    } catch (e) {
+                        lines.push(`${p}\n  -> 失败`)
+                    }
+                }
+                UI.showMessage(lines.join('\n'))
+            }
         },
     }
 
