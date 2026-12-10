@@ -4,7 +4,7 @@
 class JmFree extends ComicSource {
     name = "禁漫天堂·免登录"
     key = "jm_free"
-    version = "1.0.1"
+    version = "1.0.2"
     minAppVersion = "1.5.0"
     url = ""
 
@@ -252,6 +252,21 @@ class JmFree extends ComicSource {
                     })
                 }
                 return result
+            },
+        },
+        {
+            title: "韓漫更新",
+            type: "multiPageComicList",
+            load: async (page) => {
+                const data = await this.requestJson(
+                    `/categories/filter?o=mr&c=hanman&page=${page}`,
+                    (d) => d && Array.isArray(d.content)
+                )
+                const total = data.total || 0
+                return {
+                    comics: (data.content || []).map((e) => this.parseComic(e)),
+                    maxPage: Math.max(1, Math.ceil(total / 80)),
+                }
             },
         },
         {

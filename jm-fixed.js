@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.5.0"
+    version = "1.5.2"
 
     minAppVersion = "1.5.0"
 
@@ -16,7 +16,7 @@ class JM extends ComicSource {
     static jmPkgName = "com.example.app"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-fixed.js"
+    url = ""
 
     dailyCheckInInProgress = false
 
@@ -447,6 +447,21 @@ class JM extends ComicSource {
 
                 return result
             },
+        },
+        {
+            // 韓漫更新：按最新排序的独立栏目（可翻页）
+            title: "韓漫更新",
+            type: "multiPageComicList",
+            load: async (page) => {
+                let res = await this.get(`${this.baseUrl}/categories/filter?o=mr&c=hanman&page=${page}`)
+                let data = JSON.parse(res)
+                let total = data.total ?? 0
+                let comics = (data.content ?? []).map((e) => this.parseComic(e))
+                return {
+                    comics: comics,
+                    maxPage: Math.max(1, Math.ceil(total / 80))
+                }
+            },
         }
     ]
 
@@ -841,7 +856,7 @@ class JM extends ComicSource {
                 title: data.name,
                 cover: this.getCoverUrl(id),
                 description: data.description,
-                likesCount: Number(data.likes),
+                likesCount: Number.isFinite(Number(data.likes)) ? Math.floor(Number(data.likes)) : 0,
                 chapters: chapters,
                 tags: {
                     "Author": author,
