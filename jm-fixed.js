@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.5.2"
+    version = "1.5.3"
 
     minAppVersion = "1.5.0"
 
@@ -230,10 +230,10 @@ class JM extends ComicSource {
         let description = comic.description ?? ""
         let cover = this.getCoverUrl(id)
         let tags =[]
-        if(comic["category"]["title"]) {
+        if(comic["category"] && comic["category"]["title"]) {
             tags.push(comic["category"]["title"])
         }
-        if(comic["category_sub"]["title"]) {
+        if(comic["category_sub"] && comic["category_sub"]["title"]) {
             tags.push(comic["category_sub"]["title"])
         }
         return new Comic({
@@ -405,6 +405,50 @@ class JM extends ComicSource {
         registerWebsite: null
     }
 
+    // 推荐类栏目：先试 /promote?id=<id> 的分页接口，不可用就退回首页快照（每组 30 条）
+    // keyword 用于 id 变化时按标题兜底匹配
+    async loadPromoteGroup(id, page, keyword) {
+        let cacheKey = 'promotePaged:' + id
+        if (this.loadData(cacheKey) !== false) {
+            try {
+                let res = await this.get(`${this.baseUrl}/promote?id=${id}&page=${page}`)
+                let data = JSON.parse(res)
+                let list = []
+                if (Array.isArray(data)) {
+                    list = data
+                } else {
+                    list = data.content ?? data.list ?? []
+                }
+                if (list.length > 0 && list[0] && list[0].name) {
+                    this.saveData(cacheKey, true)
+                    return {
+                        comics: list.map((e) => this.parseComic(e)),
+                        maxPage: list.length >= 30 ? page + 1 : page
+                    }
+                }
+                this.saveData(cacheKey, false)
+            } catch (e) {
+                this.saveData(cacheKey, false)
+            }
+        }
+        let res2 = await this.get(`${this.baseUrl}/promote?page=0`)
+        let groups = JSON.parse(res2)
+        let group = null
+        for (let g of groups) {
+            if (`${g.id}` === `${id}`) {
+                group = g
+                break
+            }
+            if (!group && keyword && typeof g.title === 'string' && g.title.indexOf(keyword) >= 0) {
+                group = g
+            }
+        }
+        return {
+            comics: ((group && group.content) ?? []).map((e) => this.parseComic(e)),
+            maxPage: 1
+        }
+    }
+
     // explore page list
     explore = [
         {
@@ -454,6 +498,33 @@ class JM extends ComicSource {
             type: "multiPageComicList",
             load: async (page) => {
                 let res = await this.get(`${this.baseUrl}/categories/filter?o=mr&c=hanman&page=${page}`)
+                let data = JSON.parse(res)
+                let total = data.total ?? 0
+                let comics = (data.content ?? []).map((e) => this.parseComic(e))
+                return {
+                    comics: comics,
+                    maxPage: Math.max(1, Math.ceil(total / 80))
+                }
+            },
+        },
+        {
+            // 推荐本本（首页 promote 组 id=29）
+            title: "推薦本本",
+            type: "multiPageComicList",
+            load: async (page) => this.loadPromoteGroup(29, page, "本本")
+        },
+        {
+            // 禁漫去码 & 全彩化（首页 promote 组 id=30）
+            title: "禁漫去碼&全彩化",
+            type: "multiPageComicList",
+            load: async (page) => this.loadPromoteGroup(30, page, "全彩")
+        },
+        {
+            // 禁漫汉化组：走分类接口，可翻页
+            title: "禁漫漢化組",
+            type: "multiPageComicList",
+            load: async (page) => {
+                let res = await this.get(`${this.baseUrl}/categories/filter?o=mr&c=${encodeURIComponent('禁漫漢化組')}&page=${page}`)
                 let data = JSON.parse(res)
                 let total = data.total ?? 0
                 let comics = (data.content ?? []).map((e) => this.parseComic(e))
