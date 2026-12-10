@@ -6,7 +6,7 @@ class JmFree extends ComicSource {
     key = "jm_free"
     version = "1.0.2"
     minAppVersion = "1.5.0"
-    url = "https://raw.githubusercontent.com/wake1999/venera-jm/main/jm-free.js"
+    url = "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-free.js"
 
     // ==== 常量 ====
     static appVersion = "2.0.16"                    // tokenparam 里的客户端版本号
