@@ -3,10 +3,10 @@
         "name": "禁漫天堂（修复版·可登录）",
         "fileName": "jm-fixed.js",
         "key": "jm",
-        "version": "1.5.7",
+        "version": "1.5.8",
         "minAppVersion": "1.5.0",
         "description": "基于官方 1.4.0 修复：线路更新、逐线路自动重试、图片自动解码；保留登录/收藏/签到/评论。",
-        "url": "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-fixed.js?v=1.5.7"
+        "url": "https://raw.githubusercontent.com/wake1999/venera-jm/main/jm-fixed.js?v=1.5.8"
     },
     {
         "name": "禁漫天堂（免登录轻量版）",
@@ -15,6 +15,6 @@
         "version": "1.0.2",
         "minAppVersion": "1.5.0",
         "description": "不带账号模块，打开即看；线路自动切换，图片自动解码。",
-        "url": "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-free.js?v=1.0.2"
+        "url": "https://raw.githubusercontent.com/wake1999/venera-jm/main/jm-free.js?v=1.0.2"
     }
 ]

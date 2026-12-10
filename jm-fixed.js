@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.5.7"
+    version = "1.5.8"
 
     minAppVersion = "1.5.0"
 
@@ -16,7 +16,7 @@ class JM extends ComicSource {
     static jmPkgName = "com.example.app"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-fixed.js"
+    url = "https://raw.githubusercontent.com/wake1999/venera-jm/main/jm-fixed.js"
 
     dailyCheckInInProgress = false
 
@@ -425,8 +425,23 @@ class JM extends ComicSource {
         ]
     }
 
-    pickPromoteGroup(groups, id, keyword) {
-        let group = null
+    // 策划组没有分页接口（/promote 对 page / id / filter_val 一律返回同样的 8 个块），
+    // 实测搜索的首条正好等于这些组的第一条，所以“查看更多”用搜索来实现，可一直翻。
+    async loadPromoteSearch(keyword, page) {
+        let q = encodeURIComponent(keyword).replace(/%20/g, '+')
+        let url = `${this.baseUrl}/search?search_query=${q}&o=mr`
+        if (page > 1) url += `&page=${page}`
+        let res = await this.get(url)
+        let data = JSON.parse(res)
+        let total = Number(data.total ?? 0)
+        let comics = (data.content ?? []).map((e) => this.parseComic(e))
+        return {
+            comics: comics,
+            maxPage: Math.max(1, Math.ceil(total / 80))
+        }
+    }
+
+    pickPromoteGroup(groups, id, keyword) {        let group = null
         for (let g of groups) {
             if (`${g.id}` === `${id}`) { group = g; break }
             if (!group && keyword && typeof g.title === 'string' && g.title.indexOf(keyword) >= 0) group = g
@@ -521,16 +536,16 @@ class JM extends ComicSource {
             },
         },
         {
-            // 推荐本本（首页 promote 组 id=29）
+            // 推荐本本（首页 promote 组 id=29，首条 = 搜索 C108 的首条）
             title: "推薦本本",
             type: "multiPageComicList",
-            load: async (page) => this.loadPromoteGroup(29, page, "本本")
+            load: async (page) => this.loadPromoteSearch("C108", page)
         },
         {
-            // 禁漫去码 & 全彩化（首页 promote 组 id=30）
+            // 禁漫去码 & 全彩化（首页 promote 组 id=30，首条 = 搜索 去碼 的首条）
             title: "禁漫去碼&全彩化",
             type: "multiPageComicList",
-            load: async (page) => this.loadPromoteGroup(30, page, "全彩")
+            load: async (page) => this.loadPromoteSearch("去碼", page)
         },
         {
             // 禁漫汉化组：走分类接口，可翻页
@@ -1232,13 +1247,11 @@ class JM extends ComicSource {
                 } catch (e) { }
                 lines.push(`snapshot(29) head=${fp ?? '-'}`)
                 let paths = [
-                    `/categories/filter?o=mr&c=29&page=1`,
-                    `/categories/filter?o=mr&c=29&page=2`,
-                    `/categories/filter?o=mr&c=30&page=1`,
-                    `/promote?id=29&page=1`,
-                    `/promote?id=29&page=2`,
-                    `/promote/list?id=29&page=1`,
+                    `/search?search_query=C108&o=mr`,
+                    `/search?search_query=C108&o=mr&page=2`,
+                    `/search?search_query=${encodeURIComponent('去碼')}&o=mr`,
                     `/promote?page=0`,
+                    `/categories/filter?o=mr&c=29&page=1`,
                 ]
                 for (let p of paths) {
                     try {
