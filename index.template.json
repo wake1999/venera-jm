@@ -3,7 +3,7 @@
         "name": "禁漫天堂（修复版·可登录）",
         "fileName": "jm-fixed.js",
         "key": "jm",
-        "version": "1.5.6",
+        "version": "1.5.7",
         "minAppVersion": "1.5.0",
         "description": "基于官方 1.4.0 修复：线路更新、逐线路自动重试、图片自动解码；保留登录/收藏/签到/评论。"
     },

@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.5.6"
+    version = "1.5.7"
 
     minAppVersion = "1.5.0"
 
@@ -16,7 +16,7 @@ class JM extends ComicSource {
     static jmPkgName = "com.example.app"
 
     // update url
-    url = "https://raw.githubusercontent.com/wake1999/venera-jm/main/jm-fixed.js"
+    url = "https://cdn.jsdelivr.net/gh/wake1999/venera-jm@main/jm-fixed.js"
 
     dailyCheckInInProgress = false
 
@@ -425,40 +425,67 @@ class JM extends ComicSource {
         ]
     }
 
-    async loadPromoteGroup(id, page, keyword) {
-        let saved = this.loadData('promoteApi:' + id)
-        let paths = []
-        if (saved) paths.push(saved)
-        for (let p of this.promotePathCandidates(id)) {
-            if (paths.indexOf(p) < 0) paths.push(p)
-        }
-        for (let path of paths) {
-            try {
-                let res = await this.get(`${this.baseUrl}${path}&page=${page}`)
-                let data = JSON.parse(res)
-                let list = this.extractList(data).filter((e) => e && e.name !== undefined)
-                if (list.length > 0) {
-                    this.saveData('promoteApi:' + id, path)
-                    let perPage = path.indexOf('/categories/filter') >= 0 ? 80 : 30
-                    let total = Number(data.total ?? 0)
-                    let maxPage = total > 0
-                        ? Math.max(1, Math.ceil(total / perPage))
-                        : (list.length >= perPage ? page + 1 : page)
-                    return { comics: list.map((e) => this.parseComic(e)), maxPage: maxPage }
-                }
-            } catch (e) { }
-        }
-        // 兜底：首页快照（同一组 30 条，只有第 1 页）
-        if (page > 1) return { comics: [], maxPage: 1 }
-        let res2 = await this.get(`${this.baseUrl}/promote?page=0`)
-        let groups = JSON.parse(res2)
+    pickPromoteGroup(groups, id, keyword) {
         let group = null
         for (let g of groups) {
             if (`${g.id}` === `${id}`) { group = g; break }
             if (!group && keyword && typeof g.title === 'string' && g.title.indexOf(keyword) >= 0) group = g
         }
-        let items = (group && group.content) ? group.content : []
-        return { comics: items.map((e) => this.parseComic(e)), maxPage: 1 }
+        return group
+    }
+
+    // 推荐组（策划精选）取数：
+    // 先用首页快照算出“指纹”（该组第一条的 id），再拿候选接口去比对——
+    // 只有返回里含这条指纹的接口才算这个组的分页入口，避免 c=29 之类碰巧有数据却完全不相干。
+    async loadPromoteGroup(id, page, keyword) {
+        let snapshot = null
+        try {
+            let res0 = await this.get(`${this.baseUrl}/promote?page=0`)
+            snapshot = this.pickPromoteGroup(JSON.parse(res0), id, keyword)
+        } catch (e) { }
+        let snapItems = (snapshot && snapshot.content) ? snapshot.content : []
+        let fingerprint = snapItems.length > 0 ? `${snapItems[0].id}` : null
+
+        if (page > 1) {
+            let saved = this.loadData('promoteApi:' + id)
+            if (!saved) return { comics: [], maxPage: 1 }
+            try {
+                let res = await this.get(`${this.baseUrl}${saved}&page=${page}`)
+                let data = JSON.parse(res)
+                let list = this.extractList(data).filter((e) => e && e.name !== undefined)
+                if (list.length === 0) return { comics: [], maxPage: page - 1 }
+                let perPage = saved.indexOf('/categories/filter') >= 0 ? 80 : 30
+                let total = Number(data.total ?? 0)
+                let maxPage = total > 0
+                    ? Math.max(1, Math.ceil(total / perPage))
+                    : (list.length >= perPage ? page + 1 : page)
+                return { comics: list.map((e) => this.parseComic(e)), maxPage: maxPage }
+            } catch (e) {
+                return { comics: [], maxPage: page - 1 }
+            }
+        }
+
+        for (let path of this.promotePathCandidates(id)) {
+            try {
+                let res = await this.get(`${this.baseUrl}${path}&page=1`)
+                let data = JSON.parse(res)
+                let list = this.extractList(data).filter((e) => e && e.name !== undefined)
+                if (list.length === 0) continue
+                let hit = fingerprint ? list.some((e) => `${e.id}` === fingerprint) : true
+                if (!hit) continue
+                this.saveData('promoteApi:' + id, path)
+                let perPage = path.indexOf('/categories/filter') >= 0 ? 80 : 30
+                let total = Number(data.total ?? 0)
+                let maxPage = total > 0
+                    ? Math.max(1, Math.ceil(total / perPage))
+                    : (list.length >= perPage ? page + 1 : page)
+                return { comics: list.map((e) => this.parseComic(e)), maxPage: maxPage }
+            } catch (e) { }
+        }
+
+        // 没有一个候选能对上指纹 → 用首页快照（内容一定正确，只有 30 条）
+        this.saveData('promoteApi:' + id, null)
+        return { comics: snapItems.map((e) => this.parseComic(e)), maxPage: 1 }
     }
 
     // explore page list
@@ -1196,12 +1223,21 @@ class JM extends ComicSource {
             buttonText: "Probe",
             callback: async () => {
                 let lines = []
+                // 先拿首页快照里 id=29 的组，取它的第一条作为“指纹”
+                let fp = null
+                try {
+                    let res0 = await this.get(`${this.baseUrl}/promote?page=0`)
+                    let g = this.pickPromoteGroup(JSON.parse(res0), 29, "本本")
+                    if (g && g.content && g.content.length > 0) fp = `${g.content[0].id}`
+                } catch (e) { }
+                lines.push(`snapshot(29) head=${fp ?? '-'}`)
                 let paths = [
                     `/categories/filter?o=mr&c=29&page=1`,
                     `/categories/filter?o=mr&c=29&page=2`,
                     `/categories/filter?o=mr&c=30&page=1`,
                     `/promote?id=29&page=1`,
                     `/promote?id=29&page=2`,
+                    `/promote/list?id=29&page=1`,
                     `/promote?page=0`,
                 ]
                 for (let p of paths) {
@@ -1210,8 +1246,9 @@ class JM extends ComicSource {
                         let data = JSON.parse(res)
                         let list = this.extractList(data).filter((e) => e && e.name !== undefined)
                         let total = (data && data.total !== undefined) ? data.total : '-'
-                        let head = list.length > 0 ? list[0].id : '-'
-                        lines.push(`${p}\n  -> ${list.length} 条 total=${total} head=${head}`)
+                        let head = list.length > 0 ? `${list[0].id}` : '-'
+                        let hit = fp && list.length > 0 ? (list.some((e) => `${e.id}` === fp) ? "YES" : "no") : "-"
+                        lines.push(`${p}\n  -> n=${list.length} total=${total} head=${head} match=${hit}`)
                     } catch (e) {
                         lines.push(`${p}\n  -> 失败`)
                     }
